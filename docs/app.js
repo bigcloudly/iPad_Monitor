@@ -443,6 +443,14 @@ function startDashboard() {
     return;
   }
 
+  if (location.hostname === "bigcloudly.github.io" && /^\/iPad_Monitor(?:\/index\.html|\/)?$/i.test(location.pathname)) {
+    const destination = new URL("https://ipadmonitor-53401.web.app/");
+    const cart = hashCart();
+    if (cart) destination.hash = `cart-${cart}`;
+    location.replace(destination);
+    return;
+  }
+
   $("cart-select").addEventListener("change", (event) => setCart(event.target.value, true, true));
   $("refresh").addEventListener("click", refresh);
   $("filter").addEventListener("change", renderRows);

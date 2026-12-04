@@ -14,7 +14,7 @@ GitHub Pages 提供校用看板。Google Apps Script 約每 30 分鐘向 Jamf Pr
 
 ### Firebase Hosting 與瀏覽器安全標頭
 
-Firebase Hosting 的設定會對 `/` 和 `/index.html` 送出 `Content-Security-Policy: … frame-ancestors 'none'` 和 `X-Frame-Options: DENY`，Firebase 保留的登入路徑使用自己的回應標頭。GitHub Pages 透過 HTML 的 CSP 限制資源來源。在 iframe 中開啟 GitHub Pages 網址只顯示提示，程式不會初始化登入。
+正式看板使用 [Firebase Hosting](https://ipadmonitor-53401.web.app/)。`/` 和 `/index.html` 會送出 `Content-Security-Policy: … frame-ancestors 'none'` 和 `X-Frame-Options: DENY`，Firebase 保留的登入路徑使用自己的回應標頭。原 GitHub Pages 網址在瀏覽器分頁中會轉到 Firebase Hosting，並保留單車連結。在 iframe 中開啟舊網址只顯示提示，程式不會初始化登入。
 
 使用已填妥 Web App 設定的版本部署。確認要使用的 Hosting 網域已列在 Firebase Authentication 的 **Authorized domains**。如果改用其他 Firebase Auth 網域，請同步調整 `docs/index.html` 和 `firebase.json` 的 `frame-src`。
 
