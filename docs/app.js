@@ -3,14 +3,13 @@ import { config } from "./config.js";
 const $ = (id) => document.getElementById(id);
 const timeZone = "Asia/Taipei";
 const day = 24 * 3600000;
-const slotsPerRow = 16;
-const standardCartSlots = slotsPerRow * 2;
 const maxCartSlots = 99;
 const dateFormat = new Intl.DateTimeFormat("zh-TW", { timeZone, dateStyle: "short", timeStyle: "short" });
 const stateLabels = { normal: "正常", low: "低電量", critical: "電量危急", stale: "未回報", unknown: "無電量" };
 let snapshot = null;
 let selected = null;
 let usage = false;
+let activeFilter = "all";
 let account = null;
 let generation = 0;
 let requestId = 0;
@@ -50,10 +49,17 @@ function devicesForSelection() {
   return dataForSelection()?.devices ?? snapshot.carts.flatMap((cart) => cart.devices);
 }
 
-function setCart(key, updateHash) {
+function setCart(key, updateHash, jump = false) {
   selected = snapshot?.carts.some((cart) => cart.id === key) ? key : null;
   if (updateHash) history.replaceState(null, "", selected ? `#cart-${selected}` : "#all");
-  render();
+  updateSelection();
+  if (usage) renderUsage();
+  if (jump && selected && !usage) {
+    if (activeFilter !== "all") filterFleet("all", false);
+    const heading = $(`cart-${selected}`);
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView({ block: "start" });
+  }
 }
 
 function hashCart() {
@@ -80,73 +86,122 @@ function render() {
   if (!snapshot) return;
   updateStamp();
   const all = snapshot.carts.flatMap((cart) => cart.devices);
-  $("metrics").replaceChildren(...[
-    ["充電車", snapshot.carts.length], ["列管 iPad", all.length],
-    ["待處理", all.filter(needsAttention).length], ["未回報", all.filter((device) => deviceState(device) === "stale").length],
-  ].map(([label, value]) => {
-    const tile = node("div", null, "metric");
-    tile.append(node("span", label), node("strong", value));
-    return tile;
-  }));
+  setSummary("attention", all.filter(needsAttention).length);
+  setSummary("stale", all.filter((device) => deviceState(device) === "stale").length);
+  $("device-count").textContent = all.length;
+  $("cart-count").textContent = `${snapshot.carts.length} 輛充電車`;
 
+  const options = [node("option", "全部充電車"), ...orderedCarts().map((cart) => {
+    const option = node("option", cart.label);
+    option.value = cart.id;
+    return option;
+  })];
+  options[0].value = "";
+  $("cart-select").replaceChildren(...options);
+  if (!dataForSelection()) selected = null;
+  updateSelection();
+  renderView();
+}
+
+function setSummary(type, count) {
+  $(`${type}-count`).textContent = count;
+  $(`alert-${type}`).classList.toggle("quiet", count === 0);
+}
+
+function orderedCarts() {
+  return [...snapshot.carts].sort((a, b) => a.id.localeCompare(b.id));
+}
+
+function updateSelection() {
+  $("cart-select").value = selected ?? "";
   const cart = dataForSelection();
-  $("all").setAttribute("aria-pressed", String(!cart));
-  $("carts").replaceChildren(...snapshot.carts.map((item) => {
-    const row = node("li");
-    const button = node("button", null, "cart");
-    button.type = "button";
-    if (item.id === selected) button.setAttribute("aria-current", "true");
-    const summary = node("span");
-    summary.append(node("strong", item.label), node("small", `${item.devices.length} 台 · ${item.devices.filter(needsAttention).length} 待處理`));
-    button.append(node("span", item.id, "cart-code"), summary);
-    button.addEventListener("click", () => setCart(item.id, true));
-    row.append(button);
-    return row;
-  }));
-  $("selection-title").textContent = cart?.label ?? "全部充電車";
-  $("selection-info").textContent = `${devicesForSelection().length} 台設備`;
   $("share").hidden = !cart;
+  $("print").setAttribute("aria-label", `列印${cart?.label ?? "全部充電車"}巡車單`);
+  $("copy").setAttribute("aria-label", `複製${cart?.label ?? "全部充電車"}待處理清單`);
+  document.querySelectorAll(".cart-card").forEach((card) => card.classList.toggle("current", card.dataset.cart === selected));
+  if (!usage && $("patrol").open) renderRows();
+}
+
+function renderView() {
   $("battery-tab").setAttribute("aria-pressed", String(!usage));
   $("usage-tab").setAttribute("aria-pressed", String(usage));
+  $("alert-attention").setAttribute("aria-pressed", String(!usage && activeFilter === "attention"));
+  $("alert-stale").setAttribute("aria-pressed", String(!usage && activeFilter === "stale"));
   $("battery-pane").hidden = usage;
   $("usage-pane").hidden = !usage;
-  if (usage) renderUsage();
-  else { renderShelves(cart); renderRows(); }
+  if (usage) {
+    $("gallery-status").textContent = "依觀察期間查看使用率";
+    renderUsage();
+  } else renderFleet();
+}
+
+function filterFleet(filter, focus = true) {
+  activeFilter = filter;
+  usage = false;
+  renderView();
+  if (focus) $("fleet-heading").focus();
 }
 
 function batteryText(device) {
   return deviceState(device) === "stale" || device.battery === null ? "—" : `${device.battery}%`;
 }
 
-function renderShelves(cart) {
-  const shelf = $("shelf");
-  shelf.hidden = !cart;
-  if (!cart) { shelf.replaceChildren(); return; }
-  const devices = new Map(cart.devices.map((device) => [device.slot, device]));
-  const slotCount = Math.max(standardCartSlots, ...devices.keys());
-  const groups = Array.from({ length: Math.ceil(slotCount / slotsPerRow) }, (_, index) => {
-    const first = index * slotsPerRow + 1;
-    const last = Math.min(first + slotsPerRow - 1, slotCount);
-    const level = slotCount === standardCartSlots ? (index === 0 ? "上層 " : "下層 ") : "";
-    return { first, last, title: `${level}${first}–${last} 號` };
-  });
-  shelf.replaceChildren(...groups.map(({ first, last, title }) => {
-    const block = node("section", null, "shelf-block");
-    const grid = node("div", null, "shelf-grid");
-    for (let slot = first; slot <= last; slot++) {
-      const device = devices.get(slot);
-      const tile = node(device ? "button" : "span", null, `slot ${device ? deviceState(device) : "vacant"}`);
-      tile.append(node("span", String(slot).padStart(2, "0")), node("strong", device ? batteryText(device) : "空"));
-      if (device) {
-        tile.type = "button";
-        tile.setAttribute("aria-label", `${device.code} ${stateLabels[deviceState(device)]} ${batteryText(device)}`);
-        tile.addEventListener("click", () => showDevice(device));
-      }
-      grid.append(tile);
-    }
-    block.append(node("h3", title, "shelf-title"), grid);
-    return block;
-  }));
+function matchesFilter(device, filter) {
+  return filter === "all" || (filter === "attention" ? needsAttention(device) : deviceState(device) === "stale");
+}
+
+function renderFleet() {
+  const focusedSlot = document.activeElement?.classList.contains("slot") ? document.activeElement.id : "";
+  const cards = [];
+  let visibleCount = 0;
+  for (const cart of orderedCarts()) {
+    const devices = cart.devices.filter((device) => matchesFilter(device, activeFilter)).sort((a, b) => a.slot - b.slot);
+    if (activeFilter !== "all" && !devices.length) continue;
+    visibleCount += devices.length;
+    cards.push(cartCard(cart, devices));
+  }
+  $("fleet").replaceChildren(...cards);
+  if (focusedSlot) $(focusedSlot)?.focus({ preventScroll: true });
+  $("show-all").hidden = activeFilter === "all";
+  const label = { all: "全部設備", attention: "待處理", stale: "未回報" }[activeFilter];
+  $("gallery-status").textContent = `${label} · ${visibleCount} 台`;
+  $("fleet-empty").textContent = activeFilter === "all" ? "目前沒有充電車資料。" : `目前沒有${label}的 iPad。`;
+  $("fleet-empty").hidden = cards.length > 0;
+}
+
+function cartCard(cart, devices) {
+  const card = node("section", null, `cart-card${cart.id === selected ? " current" : ""}`);
+  card.dataset.cart = cart.id;
+  const heading = node("h3", cart.label);
+  heading.id = `cart-${cart.id}`;
+  heading.tabIndex = -1;
+  card.setAttribute("aria-labelledby", heading.id);
+  const title = node("header", null, "cart-head");
+  const count = activeFilter === "all" ? `${cart.devices.length} 台` : `${devices.length}／${cart.devices.length} 台`;
+  title.append(heading, node("span", count, "cart-count"));
+  const grid = node("div", null, "slot-grid");
+  grid.append(...devices.map(deviceTile));
+  card.append(title, devices.length ? grid : node("p", "這台車目前沒有設備。", "empty"));
+  return card;
+}
+
+function deviceTile(device) {
+  const state = deviceState(device);
+  const tile = node("button", null, `slot ${state}`);
+  tile.id = `slot-${device.code}`;
+  tile.type = "button";
+  const charge = state === "stale" || state === "unknown" ? stateLabels[state] : batteryText(device);
+  tile.setAttribute("aria-label", `${device.code} ${stateLabels[state]} ${batteryText(device)}`);
+  tile.append(node("span", device.code), node("strong", charge));
+  if (state !== "stale" && state !== "unknown") {
+    const meter = node("meter");
+    meter.max = 100;
+    meter.value = device.battery;
+    meter.setAttribute("aria-hidden", "true");
+    tile.append(meter);
+  }
+  tile.addEventListener("click", () => showDevice(device));
+  return tile;
 }
 
 function showDevice(device) {
@@ -160,7 +215,7 @@ function showDevice(device) {
 
 function renderRows() {
   const filter = $("filter").value;
-  const visible = devicesForSelection().filter((device) => filter === "all" || (filter === "attention" ? needsAttention(device) : deviceState(device) === "stale"));
+  const visible = devicesForSelection().filter((device) => matchesFilter(device, filter));
   $("rows").replaceChildren(...visible.map((device) => {
     const row = node("tr");
     const cell = node("td");
@@ -233,19 +288,32 @@ function validateSnapshot(value) {
 
 function clearPrivateView() {
   snapshot = null;
+  selected = null;
+  activeFilter = "all";
+  usage = false;
   refreshError = false;
   $("dashboard").hidden = true;
-  for (const id of ["carts", "metrics", "rows", "shelf", "device-info", "print-sheet"]) $(id).replaceChildren();
-  for (const id of ["device-title", "selection-info", "usage-pct", "usage-count", "feedback"]) $(id).textContent = "";
-  $("selection-title").textContent = "設備總覽";
+  for (const id of ["cart-select", "fleet", "rows", "device-info", "print-sheet"]) $(id).replaceChildren();
+  for (const id of ["attention-count", "stale-count", "device-count", "cart-count", "gallery-status", "device-title", "usage-pct", "usage-count", "feedback"]) $(id).textContent = "";
+  for (const id of ["copy", "print"]) $(id).removeAttribute("aria-label");
   $("usage-bar").value = 0;
+  $("patrol").open = false;
+  $("share").hidden = true;
   $("print-sheet").hidden = true;
   $("feedback").hidden = true;
   if ($("device").open) $("device").close();
 }
 
+function displaySnapshot(next) {
+  const first = !snapshot;
+  snapshot = next;
+  if (first) selected = hashCart();
+  render();
+  if (first && selected) $(`cart-${selected}`)?.scrollIntoView({ block: "start" });
+}
+
 async function refresh() {
-  if (config.mode === "demo") { snapshot = demoSnapshot(); setCart(hashCart(), false); return; }
+  if (config.mode === "demo") { displaySnapshot(demoSnapshot()); return; }
   if (!account) return;
   const session = generation;
   const currentRequest = ++requestId;
@@ -266,9 +334,9 @@ async function refresh() {
     if (!response.ok) throw new Error(response.status === 404 ? "missing" : "request failed");
     const result = await response.json();
     if (!isCurrent()) return;
-    snapshot = validateSnapshot(JSON.parse(result.fields.snapshot.stringValue));
+    const next = validateSnapshot(JSON.parse(result.fields.snapshot.stringValue));
     refreshError = false;
-    setCart(hashCart(), false);
+    displaySnapshot(next);
   } catch (error) {
     if (!isCurrent()) return;
     if (snapshot) { refreshError = true; updateStamp(); }
@@ -345,12 +413,16 @@ function preparePrint() {
   container.hidden = false;
 }
 
-$("all").addEventListener("click", () => setCart(null, true));
+$("cart-select").addEventListener("change", (event) => setCart(event.target.value, true, true));
 $("refresh").addEventListener("click", refresh);
 $("filter").addEventListener("change", renderRows);
+$("patrol").addEventListener("toggle", () => { if (snapshot && $("patrol").open) renderRows(); });
 $("period").addEventListener("change", renderUsage);
-$("battery-tab").addEventListener("click", () => { usage = false; render(); });
-$("usage-tab").addEventListener("click", () => { usage = true; render(); });
+$("alert-attention").addEventListener("click", () => filterFleet(!usage && activeFilter === "attention" ? "all" : "attention"));
+$("alert-stale").addEventListener("click", () => filterFleet(!usage && activeFilter === "stale" ? "all" : "stale"));
+$("show-all").addEventListener("click", () => filterFleet("all"));
+$("battery-tab").addEventListener("click", () => { usage = false; renderView(); });
+$("usage-tab").addEventListener("click", () => { usage = true; renderView(); });
 $("print").addEventListener("click", () => { preparePrint(); window.print(); });
 $("copy").addEventListener("click", () => {
   const lines = patrolLines();
@@ -358,7 +430,11 @@ $("copy").addEventListener("click", () => {
   else feedback("目前沒有可複製的待處理設備。");
 });
 $("share").addEventListener("click", () => copy(`${location.origin}${location.pathname}#cart-${selected}`, "已複製看板連結。"));
-window.addEventListener("hashchange", () => setCart(hashCart(), false));
+window.addEventListener("hashchange", () => {
+  if (!snapshot || location.hash === "#main") return;
+  filterFleet("all", false);
+  setCart(hashCart(), false, true);
+});
 window.addEventListener("beforeprint", preparePrint);
 window.addEventListener("afterprint", () => { $("print-sheet").replaceChildren(); $("print-sheet").hidden = true; });
 setInterval(updateStamp, 30000);
