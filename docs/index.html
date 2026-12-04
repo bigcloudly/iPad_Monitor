@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="theme-color" content="#073e39">
+  <title>iPad 充電車監控平台</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <a class="skip" href="#main">跳到看板</a>
+  <header class="top">
+    <div class="wrap top-inner">
+      <a class="brand" href="#all" aria-label="返回充電車總覽"><span class="mark" aria-hidden="true"></span><span>iPad 充電車監控平台</span></a>
+      <button id="auth" class="btn header-btn" type="button" hidden>使用 Google 登入</button>
+      <span id="mode" class="mode" hidden>示範資料</span>
+    </div>
+  </header>
+  <main class="wrap" id="main">
+    <header class="intro">
+      <div><h1>充電車總覽</h1><p id="stamp" aria-live="polite">正在準備看板…</p></div>
+      <button id="refresh" class="btn" type="button" hidden>重新讀取</button>
+    </header>
+    <div id="status" class="notice" role="status" hidden></div>
+    <div id="dashboard" hidden>
+      <section id="metrics" class="metrics" aria-label="設備狀態摘要"></section>
+      <div class="board">
+        <aside class="fleet" aria-label="充電車清單">
+          <div class="fleet-head"><h2>充電車</h2><button id="all" class="text-btn" type="button">全部</button></div>
+          <ul id="carts" class="carts"></ul>
+        </aside>
+        <section class="work" aria-labelledby="selection-title">
+          <header class="work-head"><div><h2 id="selection-title">設備總覽</h2><p id="selection-info"></p></div>
+            <div class="actions"><button id="share" type="button" class="btn" hidden>複製看板連結</button><button id="print" type="button" class="btn">列印巡車單</button></div>
+          </header>
+          <div class="switch" aria-label="看板內容"><button id="battery-tab" type="button" aria-pressed="true">電量與待處理</button><button id="usage-tab" type="button" aria-pressed="false">設備使用率</button></div>
+          <div id="battery-pane">
+            <div id="shelf" hidden></div>
+            <div class="table-head"><h3>巡車清單</h3><button id="copy" type="button" class="text-btn">複製清單</button></div>
+            <div class="filters"><label for="filter">顯示</label><select id="filter"><option value="attention">待處理</option><option value="stale">未回報</option><option value="all">全部設備</option></select></div>
+            <div class="table-scroll"><table><thead><tr><th scope="col">設備</th><th scope="col">狀態</th><th scope="col">電量</th><th scope="col">回報時間</th></tr></thead><tbody id="rows"></tbody></table></div>
+            <p id="empty" class="empty" hidden></p>
+          </div>
+          <div id="usage-pane" hidden>
+            <div class="filters"><label for="period">觀察期間</label><select id="period"><option value="today">今天</option><option value="week">本週</option><option value="month">本月</option><option value="term">本學期</option></select></div>
+            <div class="usage"><strong id="usage-pct"></strong><p id="usage-count"></p><progress id="usage-bar" max="100" value="0" aria-label="設備使用率"></progress><p>期間內有連線或回報的設備會計入。期間以快照日期為準。</p></div>
+          </div>
+        </section>
+      </div>
+    </div>
+    <section id="print-sheet" aria-hidden="true" hidden></section>
+    <p id="feedback" class="feedback" role="status" hidden></p>
+  </main>
+  <dialog id="device"><div class="dialog-inner"><h2 id="device-title"></h2><dl id="device-info"></dl><form method="dialog"><button class="btn primary">關閉</button></form></div></dialog>
+</body>
+</html>
