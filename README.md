@@ -2,7 +2,7 @@
 
 GitHub Pages 提供校用看板。Google Apps Script 約每 30 分鐘向 Jamf Pro 讀取裝置清查，再把最新快照寫入 Firestore。正式看板透過 Firebase 的 Google 登入與帳號白名單讀取快照。GitHub 儲存庫與網頁原始檔只含程式及虛構示範資料。
 
-首頁按車號列出各車的 iPad 電量，並置頂顯示待處理及未回報台數。點選提示可篩選設備，點選個別 iPad 可查看回報與連線時間。看板另提供使用率、巡車列印、複製待處理清單和單車連結。設備使用率以期間內是否連線或回報計算。
+首頁按車號列出各車的 iPad 電量，並置頂顯示待處理及未回報台數。點選提示可篩選設備，點選個別 iPad 可查看回報與連線時間。設備使用率頁也按車號列出所有設備，以最後連線時間依序分為當天、當週、當月、較早及無紀錄。看板另提供巡車列印、複製待處理清單和單車連結。
 
 ## 1. 上架示範看板
 
@@ -11,6 +11,18 @@ GitHub Pages 提供校用看板。Google Apps Script 約每 30 分鐘向 Jamf Pr
 3. 開啟網站，確認看得到「示範資料」標籤、能切換充電車和查看槽位。初次上架可保持 `docs/config.js` 的 `mode: "demo"`。
 
 [GitHub Pages 發布設定](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+
+### Firebase Hosting 與瀏覽器安全標頭
+
+Firebase Hosting 的設定會對 `/` 和 `/index.html` 送出 `Content-Security-Policy: … frame-ancestors 'none'` 和 `X-Frame-Options: DENY`，Firebase 保留的登入路徑使用自己的回應標頭。GitHub Pages 透過 HTML 的 CSP 限制資源來源。在 iframe 中開啟 GitHub Pages 網址只顯示提示，程式不會初始化登入。
+
+使用已填妥 Web App 設定的版本部署。確認要使用的 Hosting 網域已列在 Firebase Authentication 的 **Authorized domains**。如果改用其他 Firebase Auth 網域，請同步調整 `docs/index.html` 和 `firebase.json` 的 `frame-src`。
+
+```sh
+firebase deploy --only hosting --project ipadmonitor-53401
+```
+
+[Firebase Hosting 標頭設定](https://firebase.google.com/docs/hosting/full-config#headers) · [Firebase Hosting 保留路徑](https://firebase.google.com/docs/hosting/reserved-urls)
 
 ## 2. 準備校方 Firebase
 

@@ -6,6 +6,7 @@ const day = 24 * 3600000;
 const maxCartSlots = 99;
 const dateFormat = new Intl.DateTimeFormat("zh-TW", { timeZone, dateStyle: "short", timeStyle: "short" });
 const stateLabels = { normal: "正常", low: "低電量", critical: "電量危急", stale: "未回報", unknown: "無電量" };
+const usageLabels = { today: "當天", week: "當週", month: "當月", older: "較早", none: "無紀錄" };
 let snapshot = null;
 let selected = null;
 let usage = false;
@@ -54,9 +55,9 @@ function setCart(key, updateHash, jump = false) {
   if (updateHash) history.replaceState(null, "", selected ? `#cart-${selected}` : "#all");
   updateSelection();
   if (usage) renderUsage();
-  if (jump && selected && !usage) {
-    if (activeFilter !== "all") filterFleet("all", false);
-    const heading = $(`cart-${selected}`);
+  if (jump && selected) {
+    if (!usage && activeFilter !== "all") filterFleet("all", false);
+    const heading = $(`${usage ? "usage-cart" : "cart"}-${selected}`);
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView({ block: "start" });
   }
@@ -130,7 +131,7 @@ function renderView() {
   $("battery-pane").hidden = usage;
   $("usage-pane").hidden = !usage;
   if (usage) {
-    $("gallery-status").textContent = "依觀察期間查看使用率";
+    $("gallery-status").textContent = "最後連線時間 · 依車號排列";
     renderUsage();
   } else renderFleet();
 }
@@ -169,20 +170,37 @@ function renderFleet() {
   $("fleet-empty").hidden = cards.length > 0;
 }
 
-function cartCard(cart, devices) {
+function cartCard(cart, devices, connectionPeriods = null) {
   const card = node("section", null, `cart-card${cart.id === selected ? " current" : ""}`);
   card.dataset.cart = cart.id;
   const heading = node("h3", cart.label);
-  heading.id = `cart-${cart.id}`;
+  heading.id = `${connectionPeriods ? "usage-cart" : "cart"}-${cart.id}`;
   heading.tabIndex = -1;
   card.setAttribute("aria-labelledby", heading.id);
   const title = node("header", null, "cart-head");
-  const count = activeFilter === "all" ? `${cart.devices.length} 台` : `${devices.length}／${cart.devices.length} 台`;
+  const count = devices.length === cart.devices.length ? `${devices.length} 台` : `${devices.length}／${cart.devices.length} 台`;
   title.append(heading, node("span", count, "cart-count"));
   const grid = node("div", null, "slot-grid");
-  grid.append(...devices.map(deviceTile));
+  grid.append(...devices.map((device) => connectionPeriods ? connectionTile(device, connectionPeriods) : deviceTile(device)));
   card.append(title, devices.length ? grid : node("p", "這台車目前沒有設備。", "empty"));
   return card;
+}
+
+function connectionTime(device, end) {
+  const stamp = typeof device.contactAt === "string" ? Date.parse(device.contactAt) : NaN;
+  return stamp <= end ? stamp : NaN;
+}
+
+function connectionTile(device, { today, week, month, end }) {
+  const stamp = connectionTime(device, end);
+  const status = !Number.isFinite(stamp) ? "none" : stamp >= today ? "today" : stamp >= week ? "week" : stamp >= month ? "month" : "older";
+  const tile = node("button", null, `slot usage-${status}`);
+  tile.type = "button";
+  tile.id = `connection-${device.code}`;
+  tile.setAttribute("aria-label", `${device.code} ${usageLabels[status]} · 最後連線 ${dateText(device.contactAt)}`);
+  tile.append(node("span", device.code), node("strong", usageLabels[status]));
+  tile.addEventListener("click", () => showDevice(device));
+  return tile;
 }
 
 function deviceTile(device) {
@@ -249,11 +267,16 @@ function renderUsage() {
   const start = periodStart($("period").value);
   const end = Date.parse(snapshot.generatedAt);
   const devices = devicesForSelection();
-  const count = devices.filter((device) => [device.reportedAt, device.contactAt].some((date) => Date.parse(date) >= start && Date.parse(date) <= end)).length;
+  const count = devices.filter((device) => connectionTime(device, end) >= start).length;
   const percent = devices.length ? Math.round(count / devices.length * 100) : 0;
   $("usage-pct").textContent = `${percent}%`;
-  $("usage-count").textContent = `${count}／${devices.length} 台於期間內連線或回報`;
+  $("usage-count").textContent = `${dataForSelection()?.label ?? "全部充電車"} · ${count}／${devices.length} 台於期間內連線`;
   $("usage-bar").value = percent;
+  const periods = { today: periodStart("today"), week: periodStart("week"), month: periodStart("month"), end };
+  const focused = document.activeElement?.id?.startsWith("connection-") ? document.activeElement.id : "";
+  const cards = orderedCarts().map((cart) => cartCard(cart, [...cart.devices].sort((a, b) => a.slot - b.slot), periods));
+  $("usage-fleet").replaceChildren(...cards);
+  if (focused) $(focused)?.focus({ preventScroll: true });
 }
 
 function demoSnapshot() {
@@ -293,7 +316,7 @@ function clearPrivateView() {
   usage = false;
   refreshError = false;
   $("dashboard").hidden = true;
-  for (const id of ["cart-select", "fleet", "rows", "device-info", "print-sheet"]) $(id).replaceChildren();
+  for (const id of ["cart-select", "fleet", "usage-fleet", "rows", "device-info", "print-sheet"]) $(id).replaceChildren();
   for (const id of ["attention-count", "stale-count", "device-count", "cart-count", "gallery-status", "device-title", "usage-pct", "usage-count", "feedback"]) $(id).textContent = "";
   for (const id of ["copy", "print"]) $(id).removeAttribute("aria-label");
   $("usage-bar").value = 0;
@@ -413,39 +436,49 @@ function preparePrint() {
   container.hidden = false;
 }
 
-$("cart-select").addEventListener("change", (event) => setCart(event.target.value, true, true));
-$("refresh").addEventListener("click", refresh);
-$("filter").addEventListener("change", renderRows);
-$("patrol").addEventListener("toggle", () => { if (snapshot && $("patrol").open) renderRows(); });
-$("period").addEventListener("change", renderUsage);
-$("alert-attention").addEventListener("click", () => filterFleet(!usage && activeFilter === "attention" ? "all" : "attention"));
-$("alert-stale").addEventListener("click", () => filterFleet(!usage && activeFilter === "stale" ? "all" : "stale"));
-$("show-all").addEventListener("click", () => filterFleet("all"));
-$("battery-tab").addEventListener("click", () => { usage = false; renderView(); });
-$("usage-tab").addEventListener("click", () => { usage = true; renderView(); });
-$("print").addEventListener("click", () => { preparePrint(); window.print(); });
-$("copy").addEventListener("click", () => {
-  const lines = patrolLines();
-  if (lines.length) copy(lines.join("\n"), "已複製待處理清單。");
-  else feedback("目前沒有可複製的待處理設備。");
-});
-$("share").addEventListener("click", () => copy(`${location.origin}${location.pathname}#cart-${selected}`, "已複製看板連結。"));
-window.addEventListener("hashchange", () => {
-  if (!snapshot || location.hash === "#main") return;
-  filterFleet("all", false);
-  setCart(hashCart(), false, true);
-});
-window.addEventListener("beforeprint", preparePrint);
-window.addEventListener("afterprint", () => { $("print-sheet").replaceChildren(); $("print-sheet").hidden = true; });
-setInterval(updateStamp, 30000);
-if (config.mode === "demo") {
-  $("mode").hidden = false;
-  $("refresh").hidden = false;
-  refresh();
-} else if (config.mode === "firebase") {
-  startFirebase().catch(() => { $("stamp").textContent = "登入服務無法啟動。"; notice("請聯絡資訊組確認 Firebase 設定。", true); });
-  setInterval(refresh, 5 * 60000);
-} else {
-  $("stamp").textContent = "看板模式設定錯誤。";
-  notice("請聯絡資訊組確認看板設定。", true);
+function startDashboard() {
+  // GitHub Pages does not provide a frame-ancestors response header.
+  if (window.self !== window.top) {
+    document.body.replaceChildren(node("p", "請在瀏覽器分頁直接開啟看板。", "notice"));
+    return;
+  }
+
+  $("cart-select").addEventListener("change", (event) => setCart(event.target.value, true, true));
+  $("refresh").addEventListener("click", refresh);
+  $("filter").addEventListener("change", renderRows);
+  $("patrol").addEventListener("toggle", () => { if (snapshot && $("patrol").open) renderRows(); });
+  $("period").addEventListener("change", renderUsage);
+  $("alert-attention").addEventListener("click", () => filterFleet(!usage && activeFilter === "attention" ? "all" : "attention"));
+  $("alert-stale").addEventListener("click", () => filterFleet(!usage && activeFilter === "stale" ? "all" : "stale"));
+  $("show-all").addEventListener("click", () => filterFleet("all"));
+  $("battery-tab").addEventListener("click", () => { usage = false; renderView(); });
+  $("usage-tab").addEventListener("click", () => { usage = true; renderView(); });
+  $("print").addEventListener("click", () => { preparePrint(); window.print(); });
+  $("copy").addEventListener("click", () => {
+    const lines = patrolLines();
+    if (lines.length) copy(lines.join("\n"), "已複製待處理清單。");
+    else feedback("目前沒有可複製的待處理設備。");
+  });
+  $("share").addEventListener("click", () => copy(`${location.origin}${location.pathname}#cart-${selected}`, "已複製看板連結。"));
+  window.addEventListener("hashchange", () => {
+    if (!snapshot || location.hash === "#main") return;
+    filterFleet("all", false);
+    setCart(hashCart(), false, true);
+  });
+  window.addEventListener("beforeprint", preparePrint);
+  window.addEventListener("afterprint", () => { $("print-sheet").replaceChildren(); $("print-sheet").hidden = true; });
+  setInterval(updateStamp, 30000);
+  if (config.mode === "demo") {
+    $("mode").hidden = false;
+    $("refresh").hidden = false;
+    refresh();
+  } else if (config.mode === "firebase") {
+    startFirebase().catch(() => { $("stamp").textContent = "登入服務無法啟動。"; notice("請聯絡資訊組確認 Firebase 設定。", true); });
+    setInterval(refresh, 5 * 60000);
+  } else {
+    $("stamp").textContent = "看板模式設定錯誤。";
+    notice("請聯絡資訊組確認看板設定。", true);
+  }
 }
+
+startDashboard();

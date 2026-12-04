@@ -2,13 +2,14 @@
 <html lang="zh-Hant-TW">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; object-src 'none'; form-action 'self'; script-src 'self' https://www.gstatic.com/firebasejs/12.0.0/ https://apis.google.com; style-src 'self'; img-src 'self' data:; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://www.googleapis.com; frame-src 'self' https://ipadmonitor-53401.firebaseapp.com;">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <meta name="theme-color" content="#17284f">
   <title>iPad 充電車監控平台</title>
-  <link rel="stylesheet" href="style.css?v=20261204">
-  <script src="app.js?v=20261204" type="module"></script>
+  <link rel="stylesheet" href="style.css?v=20261204-connection">
+  <script src="app.js?v=20261204-connection" type="module"></script>
 </head>
 <body>
   <a class="skip" href="#main">跳到看板</a>
@@ -71,9 +72,15 @@
             <p id="empty" class="empty" hidden></p>
           </details>
         </div>
-        <div id="usage-pane" class="usage" hidden>
-          <div class="filters"><label for="period">觀察期間</label><select id="period"><option value="today">今天</option><option value="week">本週</option><option value="month">本月</option><option value="term">本學期</option></select></div>
-          <strong id="usage-pct"></strong><p id="usage-count"></p><progress id="usage-bar" max="100" value="0" aria-label="設備使用率"></progress><p>期間內有連線或回報的設備會計入。期間以快照日期為準。</p>
+        <div id="usage-pane" hidden>
+          <section class="usage" aria-label="連線率摘要">
+            <div class="filters"><label for="period">觀察期間</label><select id="period"><option value="today">今天</option><option value="week">本週</option><option value="month">本月</option><option value="term">本學期</option></select></div>
+            <strong id="usage-pct"></strong><p id="usage-count"></p><progress id="usage-bar" max="100" value="0" aria-label="設備連線率"></progress><p>依最後連線時間計算，以快照日期和台灣時間為準，每週自星期一開始。</p>
+          </section>
+          <div class="inventory-key">
+            <ul class="legend" aria-label="最後連線時間圖例"><li><i class="dot usage-today" aria-hidden="true"></i>當天</li><li><i class="dot usage-week" aria-hidden="true"></i>當週</li><li><i class="dot usage-month" aria-hidden="true"></i>當月</li><li><i class="dot usage-older" aria-hidden="true"></i>較早</li><li><i class="dot usage-none" aria-hidden="true"></i>無紀錄</li></ul>
+          </div>
+          <div id="usage-fleet" class="fleet"></div>
         </div>
       </section>
     </div>
