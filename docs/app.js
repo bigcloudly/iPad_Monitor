@@ -3,6 +3,9 @@ import { config } from "./config.js";
 const $ = (id) => document.getElementById(id);
 const timeZone = "Asia/Taipei";
 const day = 24 * 3600000;
+const slotsPerRow = 16;
+const standardCartSlots = slotsPerRow * 2;
+const maxCartSlots = 99;
 const dateFormat = new Intl.DateTimeFormat("zh-TW", { timeZone, dateStyle: "short", timeStyle: "short" });
 const stateLabels = { normal: "正常", low: "低電量", critical: "電量危急", stale: "未回報", unknown: "無電量" };
 let snapshot = null;
@@ -120,10 +123,17 @@ function renderShelves(cart) {
   shelf.hidden = !cart;
   if (!cart) { shelf.replaceChildren(); return; }
   const devices = new Map(cart.devices.map((device) => [device.slot, device]));
-  shelf.replaceChildren(...[[1, "上層"], [17, "下層"]].map(([first, title]) => {
+  const slotCount = Math.max(standardCartSlots, ...devices.keys());
+  const groups = Array.from({ length: Math.ceil(slotCount / slotsPerRow) }, (_, index) => {
+    const first = index * slotsPerRow + 1;
+    const last = Math.min(first + slotsPerRow - 1, slotCount);
+    const level = slotCount === standardCartSlots ? (index === 0 ? "上層 " : "下層 ") : "";
+    return { first, last, title: `${level}${first}–${last} 號` };
+  });
+  shelf.replaceChildren(...groups.map(({ first, last, title }) => {
     const block = node("section", null, "shelf-block");
     const grid = node("div", null, "shelf-grid");
-    for (let slot = first; slot < first + 16; slot++) {
+    for (let slot = first; slot <= last; slot++) {
       const device = devices.get(slot);
       const tile = node(device ? "button" : "span", null, `slot ${device ? deviceState(device) : "vacant"}`);
       tile.append(node("span", String(slot).padStart(2, "0")), node("strong", device ? batteryText(device) : "空"));
@@ -134,7 +144,7 @@ function renderShelves(cart) {
       }
       grid.append(tile);
     }
-    block.append(node("h3", `${title} ${first}–${first + 15} 號`, "shelf-title"), grid);
+    block.append(node("h3", title, "shelf-title"), grid);
     return block;
   }));
 }
@@ -210,11 +220,11 @@ function validateSnapshot(value) {
   if (!value || !Number.isFinite(Date.parse(value.generatedAt)) || !Array.isArray(value.carts) || value.carts.length > 26) throw new Error("invalid snapshot");
   const ids = new Set();
   for (const cart of value.carts) {
-    if (!cart || !/^[A-Z]$/.test(cart.id) || ids.has(cart.id) || typeof cart.label !== "string" || cart.label.length > 60 || !Array.isArray(cart.devices) || cart.devices.length > 32) throw new Error("invalid cart");
+    if (!cart || !/^[A-Z]$/.test(cart.id) || ids.has(cart.id) || typeof cart.label !== "string" || cart.label.length > 60 || !Array.isArray(cart.devices) || cart.devices.length > maxCartSlots) throw new Error("invalid cart");
     ids.add(cart.id);
     const slots = new Set();
     for (const device of cart.devices) {
-      if (!device || !Number.isInteger(device.slot) || device.slot < 1 || device.slot > 32 || slots.has(device.slot) || device.code !== `${cart.id}${String(device.slot).padStart(2, "0")}` || (device.battery !== null && (!Number.isInteger(device.battery) || device.battery < 0 || device.battery > 100))) throw new Error("invalid device");
+      if (!device || !Number.isInteger(device.slot) || device.slot < 1 || device.slot > maxCartSlots || slots.has(device.slot) || device.code !== `${cart.id}${String(device.slot).padStart(2, "0")}` || (device.battery !== null && (!Number.isInteger(device.battery) || device.battery < 0 || device.battery > 100))) throw new Error("invalid device");
       slots.add(device.slot);
     }
   }

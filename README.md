@@ -2,7 +2,7 @@
 
 GitHub Pages 提供校用看板。Google Apps Script 約每 30 分鐘向 Jamf Pro 讀取裝置清查，再把最新快照寫入 Firestore。正式看板透過 Firebase 的 Google 登入與帳號白名單讀取快照。GitHub 儲存庫與網頁原始檔只含程式及虛構示範資料。
 
-目前提供充電車總覽、上下層槽位、電量與未回報狀態、使用率、巡車列印、複製待處理清單和單車連結。設備使用率以期間內是否連線或回報計算。這版的設備來源為 Jamf 清查快照，監控規則包含低電量及未回報。
+目前提供充電車總覽、分段槽位、電量與未回報狀態、使用率、巡車列印、複製待處理清單和單車連結。設備使用率以期間內是否連線或回報計算。這版的設備來源為 Jamf 清查快照，監控規則包含低電量及未回報。
 
 ## 1. 上架示範看板
 
@@ -32,13 +32,14 @@ GitHub Pages 提供校用看板。Google Apps Script 約每 30 分鐘向 Jamf Pr
 | `JAMF_BASE_URL` | Jamf 的 HTTPS 主機網址，例如 `https://school.jamfcloud.com` |
 | `JAMF_USERNAME` | 校方授權的 Jamf 帳號 |
 | `JAMF_PASSWORD` | Jamf 密碼，填在指令碼屬性 |
-| `JAMF_DEVICE_PREFIX` | 本校裝置名前綴，例如 `SCHOOL`，與 `SCHOOL-A01`、`SCHOOL-B16` 對應 |
+| `JAMF_DEVICE_PREFIX` | 車號以前的裝置名前綴，大小寫須和 Jamf 顯示名稱一致。例如 `SCHOOL-A01` 填 `SCHOOL`，`iPad A01` 填 `iPad`。 |
+| `JAMF_DEVICE_SEPARATOR` | 選填。預設 `hyphen`，例如 `SCHOOL-A01`。若名稱為 `iPad A01`，填 `space`，程式會比對中間的一個半形空格。 |
 | `FIREBASE_PROJECT_ID` | Firebase 專案 ID |
 | `CART_LABELS_JSON` | 選填。例如 `{"A":"A 車","B":"B 車"}`。若有設定，只同步列出的車號。 |
 
-預設支援 `校別前綴-車號與兩位槽號`，車號 A–Z，每車 01–32 號。若 Jamf 由多校共用，先確認前綴只屬於本校。可依既有命名規則調整 `buildSnapshot_`，校方可以提供幾個去識別化命名範例供調整。同步快照保留車號、槽號、電量及回報／連線時間。
+支援 A–Z 車號與 01–99 槽號，例如 `iPad B45`。看板會把槽位每 16 號分成一段，至少顯示前 32 個槽位。若多校在同一套 Jamf 使用 `iPad A01` 這類名稱，請使用只能讀取本校設備的 Jamf 帳號，避免同步其他學校的設備。同步快照保留車號、槽號、電量及回報／連線時間。
 
-4. 手動執行 `previewInventory`，完成 Google 授權並核對日誌的車數與台數。這個函式只讀 Jamf，不會寫入 Firestore。
+4. 手動執行 `previewInventory`，完成 Google 授權並核對日誌的車數與台數。`inventoryRows` 是此帳號從 API 讀到的全部清查筆數，`devices` 是匹配的唯一槽位數。若台數有差異，接著看日誌的各車槽位，以及 `excluded` 內的命名格式、車號白名單、未受管理、無法辨識 iPad 型號等統計。`duplicateSlots` 顯示同一槽位有幾筆裝置。這個函式只讀 Jamf，日誌只列統計與槽位代號，不會寫入 Firestore。
 5. 手動執行 `syncInventory`。到 Firestore 確認 `monitoring/current` 已更新，再用白名單帳號開啟網站。
 6. 執行一次 `installSyncTrigger`，並在 Apps Script 的「觸發條件」確認 `syncInventory` 每 30 分鐘執行。由一個指定帳號安裝。同步發生錯誤時，Firestore 會保留上一份快照。
 
